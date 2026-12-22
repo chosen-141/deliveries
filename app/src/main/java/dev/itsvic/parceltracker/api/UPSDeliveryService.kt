@@ -1,17 +1,20 @@
 package dev.itsvic.parceltracker.api
 
+import android.content.Context
 import android.os.LocaleList
 import android.text.Html
 import android.util.Log
 import com.squareup.moshi.JsonClass
 import dev.itsvic.parceltracker.R
 import dev.itsvic.parceltracker.misc.defaultRegionsForLanguageCode
+import java.time.DateTimeException
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.util.Locale
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import okhttp3.Request
 import okhttp3.coroutines.executeAsync
@@ -28,7 +31,16 @@ object UPSDeliveryService : DeliveryService {
   override val acceptsPostCode: Boolean = false
   override val requiresPostCode: Boolean = false
 
-  override suspend fun getParcel(trackingId: String, postCode: String?): Parcel {
+  override suspend fun getParcel(
+      context: Context,
+      trackingId: String,
+      postalCode: String?
+  ): Parcel = fetchParcel(trackingId, context.getString(R.string.ups_end_of_day))
+
+  override suspend fun getParcel(trackingId: String, postCode: String?): Parcel =
+      fetchParcel(trackingId, null)
+
+  private suspend fun fetchParcel(trackingId: String, endOfDay: String?): Parcel {
     val tokens = getCsrfTokens(trackingId)
 
     val language = LocaleList.getDefault().get(0)
@@ -96,34 +108,14 @@ object UPSDeliveryService : DeliveryService {
           "${details.additionalInformation.weight} ${details.additionalInformation.weightUnit}"
     }
 
-    // ETA
-    if (details.scheduledDeliveryDateDetail != null && details.packageStatusTime != null) {
-      val month =
-          when (details.scheduledDeliveryDateDetail.monthCMSKey) {
-            "cms.stapp.jan" -> 1
-            "cms.stapp.feb" -> 2
-            "cms.stapp.mar" -> 3
-            "cms.stapp.apr" -> 4
-            "cms.stapp.may" -> 5
-            "cms.stapp.jun" -> 6
-            "cms.stapp.jul" -> 7
-            "cms.stapp.aug" -> 8
-            "cms.stapp.sep" -> 9
-            "cms.stapp.oct" -> 10
-            "cms.stapp.nov" -> 11
-            "cms.stapp.dec" -> 12
-            else -> 0
-          }
-      val day = details.scheduledDeliveryDateDetail.dayNum.toInt()
-      val date = LocalDate.now().withMonth(month).withDayOfMonth(day)
-      val eta =
-          (date?.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)) +
-              "\n"
-              // cleanup A.M., P.M. -> AM, PM
-              +
-              details.packageStatusTime.replace(".M.", "M"))
-      metadata[R.string.property_eta] = eta
-    }
+    details.scheduledDeliveryDateDetail
+        ?.formatEstimate(
+            details.packageStatusTime,
+            endOfDay,
+            LocalDate.now(),
+            language,
+        )
+        ?.let { metadata[R.string.property_eta] = it }
 
     return Parcel(trackingId, history, status, metadata)
   }
@@ -199,9 +191,55 @@ object UPSDeliveryService : DeliveryService {
 
   @JsonClass(generateAdapter = true)
   internal data class DeliveryDateDetail(
-      val monthCMSKey: String,
-      val dayNum: String,
-  )
+      val monthCMSKey: String?,
+      val dayNum: String?,
+  ) {
+    fun formatEstimate(
+        time: String?,
+        endOfDay: String?,
+        today: LocalDate,
+        locale: Locale
+    ): String? {
+      val month =
+          when (monthCMSKey) {
+            "cms.stapp.jan" -> 1
+            "cms.stapp.feb" -> 2
+            "cms.stapp.mar" -> 3
+            "cms.stapp.apr" -> 4
+            "cms.stapp.may" -> 5
+            "cms.stapp.jun" -> 6
+            "cms.stapp.jul" -> 7
+            "cms.stapp.aug" -> 8
+            "cms.stapp.sep" -> 9
+            "cms.stapp.oct" -> 10
+            "cms.stapp.nov" -> 11
+            "cms.stapp.dec" -> 12
+            else -> return null
+          }
+      val day = dayNum?.toIntOrNull() ?: return null
+      // UPS only supplies a month and day. Use the nearest year across New Year.
+      val year =
+          when {
+            today.monthValue - month > 6 -> today.year + 1
+            month - today.monthValue > 6 -> today.year - 1
+            else -> today.year
+          }
+      val date =
+          try {
+            LocalDate.of(year, month, day)
+          } catch (_: DateTimeException) {
+            return null
+          }
+      val label =
+          date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale))
+      val window = time?.trim().orEmpty()
+      return when {
+        window == "cms.stapp.eod" && endOfDay != null -> "$label\n$endOfDay"
+        window.isEmpty() || window.startsWith("cms.") -> label
+        else -> "$label\n" + window.replace(".M.", "M")
+      }
+    }
+  }
 
   // Grabs the necessary tokens by making a request to the UPS website
   @OptIn(ExperimentalCoroutinesApi::class)
