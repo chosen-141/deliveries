@@ -337,9 +337,11 @@ fun ParcelAppNavigation(parcelToOpen: Int) {
               return@AddEditParcelView
             }
 
-            scope.launch(Dispatchers.IO) {
-              val id = db.parcelDao().insert(it)
-              scope.launch {
+            scope.launch {
+              val id = db.parcelDao().insertIfNew(it)
+              if (id == null) {
+                Toast.makeText(context, R.string.duplicate_tracking_id, Toast.LENGTH_LONG).show()
+              } else {
                 navController.navigate(route = ParcelPage(id.toInt())) { popUpTo(HomePage) }
               }
             }

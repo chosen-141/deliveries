@@ -49,6 +49,18 @@ interface ParcelDao {
 
   @Insert suspend fun insert(parcel: Parcel): Long
 
+  @Query(
+      "SELECT EXISTS(SELECT 1 FROM Parcel WHERE service = :service AND trim(parcelId) = :trackingId COLLATE NOCASE)")
+  suspend fun isTracked(service: Service, trackingId: String): Boolean
+
+  // Serialize the check and the insert, including two quick taps on Add.
+  @Transaction
+  suspend fun insertIfNew(parcel: Parcel): Long? {
+    val trackingId = parcel.parcelId.trim()
+    if (isTracked(parcel.service, trackingId)) return null
+    return insert(parcel.copy(parcelId = trackingId))
+  }
+
   @Update suspend fun update(parcel: Parcel)
 
   @Delete suspend fun delete(parcel: Parcel)
