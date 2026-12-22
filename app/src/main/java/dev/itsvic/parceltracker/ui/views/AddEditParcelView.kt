@@ -47,10 +47,17 @@ import dev.itsvic.parceltracker.api.serviceOptions
 import dev.itsvic.parceltracker.db.Parcel
 import dev.itsvic.parceltracker.ui.theme.ParcelTrackerTheme
 
+internal fun orderCarriers(
+    options: List<Service>,
+    favorites: Set<String>,
+    matches: (Service) -> Boolean,
+): List<Service> = options.sortedByDescending(matches).sortedByDescending { it.name in favorites }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddEditParcelView(
     parcel: Parcel?,
+    favorites: Set<String> = emptySet(),
     onBackPressed: () -> Unit,
     onCompleted: (Parcel) -> Unit,
 ) {
@@ -102,7 +109,11 @@ fun AddEditParcelView(
   val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
   val sortedServiceOptions =
-      serviceOptions.sortedBy { getDeliveryService(it)?.acceptsFormat(trackingId)?.not() }
+      remember(trackingId, favorites) {
+        orderCarriers(serviceOptions, favorites) {
+          getDeliveryService(it)?.acceptsFormat(trackingId) == true
+        }
+      }
 
   Scaffold(
       topBar = {

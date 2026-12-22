@@ -330,6 +330,7 @@ fun ParcelAppNavigation(parcelToOpen: Int) {
     composable<AddParcelPage> {
       AddEditParcelView(
           null,
+          favorites = preferences[FAVORITE_CARRIERS].orEmpty(),
           onBackPressed = { navController.popBackStack() },
           onCompleted = {
             if (demoMode) {
@@ -363,6 +364,7 @@ fun ParcelAppNavigation(parcelToOpen: Int) {
 
       AddEditParcelView(
           parcel,
+          favorites = preferences[FAVORITE_CARRIERS].orEmpty(),
           onBackPressed = { navController.popBackStack() },
           onCompleted = {
             if (demoMode) {

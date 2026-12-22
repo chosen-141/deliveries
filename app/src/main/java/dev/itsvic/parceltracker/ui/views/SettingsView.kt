@@ -8,12 +8,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -25,16 +30,21 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
@@ -49,11 +59,14 @@ import androidx.datastore.preferences.core.emptyPreferences
 import dev.itsvic.parceltracker.BuildConfig
 import dev.itsvic.parceltracker.DEMO_MODE
 import dev.itsvic.parceltracker.DHL_API_KEY
+import dev.itsvic.parceltracker.FAVORITE_CARRIERS
 import dev.itsvic.parceltracker.R
 import dev.itsvic.parceltracker.UNMETERED_ONLY
 import dev.itsvic.parceltracker.api.ParcelHistoryItem
 import dev.itsvic.parceltracker.api.Service
 import dev.itsvic.parceltracker.api.Status
+import dev.itsvic.parceltracker.api.getDeliveryServiceName
+import dev.itsvic.parceltracker.api.serviceOptions
 import dev.itsvic.parceltracker.dataStore
 import dev.itsvic.parceltracker.db.Parcel
 import dev.itsvic.parceltracker.enqueueNotificationWorker
@@ -89,6 +102,49 @@ fun SettingsView(
     }
   }
 
+  var choosingFavorites by rememberSaveable { mutableStateOf(false) }
+  if (choosingFavorites) {
+    AlertDialog(
+        onDismissRequest = { choosingFavorites = false },
+        title = { Text(stringResource(R.string.favorite_carriers)) },
+        text = {
+          LazyColumn {
+            items(serviceOptions, key = { it.name }) { service ->
+              val checked = service.name in preferences[FAVORITE_CARRIERS].orEmpty()
+              Row(
+                  modifier =
+                      Modifier.fillMaxWidth()
+                          .toggleable(
+                              value = checked,
+                              role = Role.Checkbox,
+                              onValueChange = { selected ->
+                                coroutineScope.launch {
+                                  context.dataStore.edit {
+                                    val current = it[FAVORITE_CARRIERS].orEmpty()
+                                    it[FAVORITE_CARRIERS] =
+                                        if (selected) current + service.name
+                                        else current - service.name
+                                  }
+                                }
+                              })
+                          .padding(vertical = 12.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Checkbox(checked = checked, onCheckedChange = null)
+                Text(
+                    stringResource(getDeliveryServiceName(service)!!),
+                    Modifier.padding(start = 12.dp))
+              }
+            }
+          }
+        },
+        confirmButton = {
+          TextButton(onClick = { choosingFavorites = false }) {
+            Text(stringResource(R.string.done))
+          }
+        })
+  }
+
   Scaffold(
       topBar = {
         LargeTopAppBar(
@@ -119,6 +175,13 @@ fun SettingsView(
               style = MaterialTheme.typography.bodyMedium)
         }
         SettingsSwitch(checked = unmeteredOnly, onCheckedChange = setUnmeteredOnly)
+      }
+
+      Column(Modifier.fillMaxWidth().clickable { choosingFavorites = true }.padding(16.dp, 12.dp)) {
+        Text(stringResource(R.string.favorite_carriers))
+        Text(
+            stringResource(R.string.favorite_carriers_detail),
+            style = MaterialTheme.typography.bodyMedium)
       }
 
       Text(
